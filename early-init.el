@@ -31,7 +31,11 @@
 (tooltip-mode -1)             ; Disable tooltips
 (set-fringe-mode 10)          ; Adds 10 pixels to edges of screen
 (menu-bar-mode  -1)           ; Disable the menu bar
-(tab-bar-mode 1)              ; Enable tabs
+(tab-bar-mode 1)              ; Enable file tabs
+
+(setq-default indent-tabs-mode nil) ; Always use spaces for tabs indentation
+(setq-default tab-width 2)
+
 
 (set-face-attribute 'default nil 
 		    ;:family "JetBrainsMonoNerdFontMono-Regular" ; Disgusting and ungly font

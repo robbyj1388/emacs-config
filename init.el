@@ -1,6 +1,6 @@
-  ; instead of this init file
-  ; When you do automatic config changing, put the changes in custom.el
-  ; Change
+;; instead of this init file
+;; When you do automatic config changing, put the changes in custom.el
+;; Change
 (setq custom-file
       (expand-file-name "custom.el" user-emacs-directory))
 
@@ -92,7 +92,14 @@
              :files ("*.el" "*.html"))
   :commands (org-markdown-preview-mode))
 
-(add-hook 'pdf-view-mode-hook (lambda () (auto-revert-mode 1)))
+(use-package pdf-tools
+  :ensure t
+  :magic ("%PDF" . pdf-view-mode)
+  :config
+  (pdf-tools-install :no-query)
+  (add-hook 'pdf-view-mode-hook (lambda () 
+                                  (auto-revert-mode 1)
+                                  (display-line-numbers-mode -1))))
 
   (use-package tablist
     :ensure t
@@ -115,7 +122,7 @@
   (setq ring-bell-function 'ignore) ; Turn off bell/screen flash
 
   (setq-default fill-column 80)
-  (add-hook 'prog-mode-hook 'display-fill-column-mode)
+  (add-hook 'prog-mode-hook 'display-line-numbers-mode)
 
   (column-number-mode)                 ; Adds column number to mode line
   (global-display-line-numbers-mode t) ; Adds line numbers
@@ -166,20 +173,20 @@
     :config
     (spacious-padding-mode 1))
 
-  (setq custom-tab-width 4)
-  (setq tab-width custom-tab-width)
+(setq-default indent-tabs-mode nil) ; Always use spaces for tabs indentation
+(setq-default tab-width 2)
 
-  (defun disable-tabs () (setq indent-tabs-mode nil))
-  (defun enable-tabs ()
-    (local-set-key (kbd "TAB") 'tab-to-tab-stop)
-    (setq indent-tabs-mode t)
-    (setq tab-width custom-tab-width))
+(defun disable-tabs () (setq indent-tabs-mode nil))
+(defun enable-tabs ()
+  (local-set-key (kbd "TAB") 'tab-to-tab-stop)
+  (setq indent-tabs-mode t)
+  (setq tab-width 4))
 
-  (add-hook 'prog-mode-hook 'disable-tabs)
-  (add-hook 'makefile-mode-hook 'enable-tabs)
+(add-hook 'prog-mode-hook 'disable-tabs)
+(add-hook 'makefile-mode-hook 'enable-tabs)
 
-  (setq-default electric-indent-inhibit t)
-  (setq backward-delete-char-untabify-method 'hungry)
+(setq-default electric-indent-inhibit t)
+(setq backward-delete-char-untabify-method 'hungry)
 
 (use-package marginalia
   :ensure t
@@ -268,6 +275,7 @@
 
   (global-set-key (kbd "C-+") 'text-scale-increase)
   (global-set-key (kbd "C--") 'text-scale-decrease)
+  (global-set-key (kbd "C-_") 'text-scale-decrease) ; I keep accidentally undoing
 
 ;; Tmux style prefix setup
 (define-prefix-command 'tmux-prefix-map)
@@ -643,6 +651,103 @@
        (C . t)))
     (setq org-confirm-babel-evaluate nil)
     (setq org-babel-python-command "python3"))
+
+;; Configure window splitting behavior globally
+(setq split-height-threshold nil)
+(setq split-width-threshold 80)
+
+;; Silence revert prompts globally
+(setq auto-revert-use-notify nil)
+(setq revert-without-query '(".pdf"))
+
+;; Auto scaling
+(defun my/pdf-view-fit-width-always ()
+  "Force the PDF to fit to window width securely."
+  (when (derived-mode-p 'pdf-view-mode)
+    (pdf-view-fit-width-to-window)))
+
+;; Add the scaling rule to pdf-tools rendering cycles
+(add-hook 'pdf-view-after-change-page-hook #'my/pdf-view-fit-width-always)
+
+;; Lowercase M-o: Instant Window Toggle (No compilation, targeted split)
+(defun my/org-pdf-quick-toggle-window ()
+  "Instantly show or hide the current file's PDF buffer split without compiling."
+  (interactive)
+  (when (and (eq major-mode 'org-mode) (buffer-file-name))
+    (let* ((pdf-file (concat (file-name-sans-extension (buffer-file-name)) ".pdf"))
+           (pdf-buf (get-file-buffer pdf-file))
+           (pdf-win (and pdf-buf (get-buffer-window pdf-buf))))
+      
+      (if pdf-win
+          ;; If visible, hide it away (the buffer stays open in memory)
+          (delete-window pdf-win)
+        
+        ;; If hidden, pull the existing buffer up using a dynamically scoped rule
+        (let* ((target-buf (find-file-noselect pdf-file))
+               ;; Dynamically apply the right-split rule ONLY to this exact file string
+               (display-buffer-alist (cons `(,(regexp-quote pdf-file)
+                                             (display-buffer-in-side-window)
+                                             (side . right)
+                                             (slot . 0)
+                                             (window-width . 0.5))
+                                           display-buffer-alist))
+               (new-win (display-buffer target-buf)))
+          
+          (with-current-buffer target-buf
+            (unless (derived-mode-p 'pdf-view-mode)
+              (pdf-view-mode))
+            (when (boundp 'display-line-numbers-mode)
+              (display-line-numbers-mode -1)))
+          
+          (when new-win
+            (with-selected-window new-win
+              (my/pdf-view-fit-width-always))))))))
+
+;; Uppercase M-O: Compile and Sync Engine (Targeted split)
+(defun my/org-pdf-compile-and-sync ()
+  "Force LaTeX compilation and display the fresh layout strictly targeted to the right split."
+  (interactive)
+  (when (and (eq major-mode 'org-mode) (buffer-file-name))
+    (let* ((pdf-file (concat (file-name-sans-extension (buffer-file-name)) ".pdf")))
+      
+      ;; Run the compiler engine
+      (org-latex-export-to-pdf)
+      
+      ;; Read the new file data 
+      (let* ((pdf-buf (find-file-noselect pdf-file))
+             (pdf-win (get-buffer-window pdf-buf)))
+        
+        (with-current-buffer pdf-buf
+          (setq-local revert-without-query '(".pdf"))
+          (unless (derived-mode-p 'pdf-view-mode)
+            (pdf-view-mode))
+          (when (boundp 'display-line-numbers-mode)
+            (display-line-numbers-mode -1))
+          ;; Reload the new page structures inside the buffer
+          (pdf-view-revert-buffer nil t))
+        
+        ;; Open the side split if it isn't currently open
+        (unless pdf-win
+          ;; Dynamically apply the right-split rule ONLY to this exact file string
+          (let ((display-buffer-alist (cons `(,(regexp-quote pdf-file)
+                                               (display-buffer-in-side-window)
+                                               (side . right)
+                                               (slot . 0)
+                                               (window-width . 0.5))
+                                             display-buffer-alist)))
+            (setq pdf-win (display-buffer pdf-buf))))
+        
+        ;; Force a clean margin redraw alignment
+        (when pdf-win
+          (with-selected-window pdf-win
+            (my/pdf-view-fit-width-always)))))))
+
+;; Bind Keyboards Actions to their specific functions across all Evil states
+(with-eval-after-load 'evil-org
+  (evil-define-key '(normal insert visual motion) org-mode-map
+    (kbd "M-o") #'my/org-pdf-quick-toggle-window)
+  (evil-define-key '(normal insert visual motion) org-mode-map
+    (kbd "M-O") #'my/org-pdf-compile-and-sync))
 
 (use-package vterm
   :defer t
