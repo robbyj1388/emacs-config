@@ -250,7 +250,7 @@ Colors paired characters to try to differentiate them to the eye.
 Dealing with how tabs are handled in emacs *something I don't like about emacs, this is a first*
 #+begin_src emacs-lisp
 (setq-default indent-tabs-mode nil) ; Always use spaces for tabs indentation
-(setq-default tab-width 2)
+(setq-default tab-width 4)
 
 (defun disable-tabs () (setq indent-tabs-mode nil))
 (defun enable-tabs ()

@@ -174,7 +174,7 @@
     (spacious-padding-mode 1))
 
 (setq-default indent-tabs-mode nil) ; Always use spaces for tabs indentation
-(setq-default tab-width 2)
+(setq-default tab-width 4)
 
 (defun disable-tabs () (setq indent-tabs-mode nil))
 (defun enable-tabs ()
